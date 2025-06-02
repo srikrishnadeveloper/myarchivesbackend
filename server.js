@@ -15,7 +15,13 @@ const PORT = process.env.PORT || 3000;
 app.use(helmet());
 app.use(cors({
   origin: process.env.NODE_ENV === 'production' 
-    ? ['https://yourdomain.com'] 
+    ? [
+        'https://yourdomain.com',
+        'https://myarchives-frontend.vercel.app',
+        'https://myarchives-frontend.netlify.app',
+        'http://localhost:8080',
+        'http://127.0.0.1:8080'
+      ]
     : ['http://localhost:8080', 'http://127.0.0.1:8080'],
   credentials: true
 }));
