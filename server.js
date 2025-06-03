@@ -19,10 +19,22 @@ app.use(cors({
         'https://yourdomain.com',
         'https://myarchives-frontend.vercel.app',
         'https://myarchives-frontend.netlify.app',
+        // Allow all Vercel deployment URLs
+        /^https:\/\/.*\.vercel\.app$/,
+        // Allow all Netlify deployment URLs
+        /^https:\/\/.*\.netlify\.app$/,
+        // Development URLs
         'http://localhost:8080',
-        'http://127.0.0.1:8080'
+        'http://127.0.0.1:8080',
+        'http://localhost:3000',
+        'http://127.0.0.1:3000'
       ]
-    : ['http://localhost:8080', 'http://127.0.0.1:8080'],
+    : [
+        'http://localhost:8080', 
+        'http://127.0.0.1:8080',
+        'http://localhost:3000',
+        'http://127.0.0.1:3000'
+      ],
   credentials: true
 }));
 app.use(morgan('combined'));
