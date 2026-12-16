@@ -11,7 +11,8 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "setup": "node setup.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node test-demo.js",
+    "test:demo": "node test-demo.js"
   },
   "keywords": [
     "backend",

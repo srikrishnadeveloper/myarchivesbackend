@@ -7,6 +7,14 @@ const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 if (!supabaseUrl || !supabaseServiceKey) {
+  if (process.env.ARCHIVE_DEMO === 'true') {
+    const disabled = () => {
+      throw new Error('Supabase is intentionally disabled in ARCHIVE_DEMO mode');
+    };
+    module.exports = { from: disabled };
+    module.exports.testConnection = async () => true;
+    return;
+  }
   console.error('❌ Missing Supabase environment variables');
   console.error('SUPABASE_URL:', supabaseUrl ? 'Set' : 'Missing');
   console.error('SUPABASE_SERVICE_ROLE_KEY:', supabaseServiceKey ? `Set (${supabaseServiceKey.length} chars)` : 'Missing');

@@ -1,4 +1,6 @@
 const express = require('express');
+const path = require('path');
+const fs = require('fs');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
@@ -49,7 +51,8 @@ app.get('/health', (req, res) => {
   res.status(200).json({ 
     status: 'OK', 
     timestamp: new Date().toISOString(),
-    service: 'archives-backend'
+    service: 'archives-backend',
+    demo: process.env.ARCHIVE_DEMO === 'true'
   });
 });
 
@@ -61,6 +64,16 @@ app.use((err, req, res, next) => {
     timestamp: new Date().toISOString()
   });
 });
+
+// Optional production single-process frontend serving
+const frontendDist = process.env.FRONTEND_DIST;
+if (frontendDist && fs.existsSync(path.join(frontendDist, 'index.html'))) {
+  app.use(express.static(frontendDist));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/') || req.path === '/health') return next();
+    return res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+}
 
 // 404 handler
 app.use('*', (req, res) => {
@@ -77,18 +90,17 @@ const server = app.listen(PORT, async () => {
   console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
   console.log(`🕒 Started at: ${new Date().toISOString()}`);
   
-  // Test Supabase connection after server is ready
-  if (supabaseClient.testConnection) {
+  if (process.env.ARCHIVE_DEMO === 'true') {
+    console.log('🧪 ARCHIVE_DEMO enabled: using explicit in-memory demo records');
+  } else if (supabaseClient.testConnection) {
     const connectionOk = await supabaseClient.testConnection();
     if (connectionOk) {
       console.log('✅ Supabase connection verified');
-      // Initialize realtime subscriptions only if connection is OK
       realtimeService.initialize();
     } else {
       console.log('⚠️ Supabase connection failed - some features may not work');
     }
   } else {
-    // Fallback - initialize realtime anyway
     realtimeService.initialize();
   }
 });
