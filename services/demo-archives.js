@@ -1,4 +1,4 @@
-let nextId = 4;
+let nextId = 7;
 
 function isoMinutesAgo(minutes) {
   return new Date(Date.now() - minutes * 60 * 1000).toISOString();
@@ -49,6 +49,51 @@ const archives = [
       updated: true
     },
     created_at: isoMinutesAgo(31)
+  },
+  {
+    id: 'demo-archive-004',
+    number: 1013.2,
+    timestamp: isoMinutesAgo(43),
+    metadata: {
+      source: 'pressure_sensor',
+      location: 'roof_mast',
+      unit: 'hPa',
+      device_id: 'baro_04',
+      battery_level: 54,
+      calibrated: true,
+      updated: true
+    },
+    created_at: isoMinutesAgo(43)
+  },
+  {
+    id: 'demo-archive-005',
+    number: 0.42,
+    timestamp: isoMinutesAgo(57),
+    metadata: {
+      source: 'vibration_sensor',
+      location: 'pump_skid',
+      unit: 'g',
+      device_id: 'vib_12',
+      battery_level: 28,
+      calibrated: false,
+      updated: true
+    },
+    created_at: isoMinutesAgo(57)
+  },
+  {
+    id: 'demo-archive-006',
+    number: 7.4,
+    timestamp: isoMinutesAgo(71),
+    metadata: {
+      source: 'flow_sensor',
+      location: 'filtration_loop',
+      unit: 'l_min',
+      device_id: 'flow_03',
+      battery_level: 76,
+      calibrated: true,
+      updated: false
+    },
+    created_at: isoMinutesAgo(71)
   }
 ];
 
