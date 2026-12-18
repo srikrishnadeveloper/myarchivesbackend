@@ -36,8 +36,8 @@ Query parameters:
 |---|---|---|
 | `limit` | integer `1–500`, default `100` | bounded page size |
 | `offset` | integer `0–1,000,000`, default `0` | page offset |
-| `source` | non-empty string up to 120 chars | exact `metadata.source` filter |
-| `device_id` | non-empty string up to 120 chars | exact `metadata.device_id` filter |
+| `source` | non-empty string up to 120 chars | exact `metadata.source` filter after surrounding whitespace is trimmed |
+| `device_id` | non-empty string up to 120 chars | exact `metadata.device_id` filter after surrounding whitespace is trimmed |
 
 List responses include a `page` object:
 

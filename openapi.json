@@ -389,7 +389,7 @@
               "type": "string",
               "maxLength": 120
             },
-            "description": "Exact metadata.source filter"
+            "description": "Exact metadata.source filter after surrounding whitespace is trimmed"
           },
           {
             "name": "device_id",
@@ -398,7 +398,7 @@
               "type": "string",
               "maxLength": 120
             },
-            "description": "Exact metadata.device_id filter"
+            "description": "Exact metadata.device_id filter after surrounding whitespace is trimmed"
           }
         ],
         "responses": {
