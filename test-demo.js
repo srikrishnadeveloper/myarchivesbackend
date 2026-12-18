@@ -153,7 +153,7 @@ async function runContractTests() {
         timestamp: '2026-01-15T11:30:00Z',
         metadata: {
           source: 'temperature_sensor', location: 'server_room', unit: 'celsius',
-          device_id: 'temp_test', battery_level: '73', calibrated: true, updated: true
+          device_id: 'temp_test', battery_level: 73, calibrated: true, updated: true
         }
       })
     });
@@ -161,7 +161,7 @@ async function runContractTests() {
       created.response.status === 201 && created.body.data?.id === 'demo-archive-007' &&
       created.body.data?.timestamp === '2026-01-15T11:30:00.000Z' &&
       created.body.data?.metadata?.battery_level === 73,
-      'valid archive creates with normalized timestamp and battery metadata'
+      'valid archive creates with normalized timestamp and numeric battery metadata'
     );
     const id = created.body.data?.id;
 
@@ -179,6 +179,11 @@ async function runContractTests() {
       method: 'POST', body: JSON.stringify({ number: 'not-a-number' })
     });
     assert(invalidNumber.response.status === 400, 'non-finite number is rejected');
+
+    const numericString = await request(base, '/api/archives', {
+      method: 'POST', body: JSON.stringify({ number: '22.6' })
+    });
+    assert(numericString.response.status === 400, 'numeric strings are rejected instead of silently coerced');
 
     const invalidTimestamp = await request(base, '/api/archives', {
       method: 'POST', body: JSON.stringify({ number: 20, timestamp: 'yesterday' })

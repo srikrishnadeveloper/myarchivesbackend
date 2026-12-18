@@ -55,11 +55,10 @@ function validateMetadata(metadata) {
 
   const normalized = { ...metadata };
   if (normalized.battery_level !== undefined) {
-    const battery = Number(normalized.battery_level);
-    if (!Number.isFinite(battery) || battery < 0 || battery > 100) {
-      return { error: 'battery_level must be between 0 and 100' };
+    const battery = normalized.battery_level;
+    if (typeof battery !== 'number' || !Number.isFinite(battery) || battery < 0 || battery > 100) {
+      return { error: 'battery_level must be a number between 0 and 100' };
     }
-    normalized.battery_level = battery;
   }
 
   return { metadata: normalized };
@@ -123,9 +122,8 @@ function validateArchivePayload(body) {
   if (number === undefined || number === null || number === '') {
     return { error: 'Number is required' };
   }
-  const parsedNumber = Number(number);
-  if (!Number.isFinite(parsedNumber)) {
-    return { error: 'Number must be a finite numeric value' };
+  if (typeof number !== 'number' || !Number.isFinite(number)) {
+    return { error: 'Number must be a finite numeric JSON number' };
   }
 
   const metadataValidation = validateMetadata(metadata);
@@ -135,7 +133,7 @@ function validateArchivePayload(body) {
   if (timestampValidation.error) return timestampValidation;
 
   return {
-    number: parsedNumber,
+    number,
     metadata: metadataValidation.metadata,
     timestamp: timestampValidation.timestamp
   };
@@ -147,11 +145,10 @@ function validateUpdatePayload(body) {
   let hasMutableField = false;
 
   if (number !== undefined) {
-    const parsedNumber = Number(number);
-    if (number === null || number === '' || !Number.isFinite(parsedNumber)) {
-      return { error: 'Number must be a finite numeric value' };
+    if (typeof number !== 'number' || !Number.isFinite(number)) {
+      return { error: 'Number must be a finite numeric JSON number' };
     }
-    updateData.number = parsedNumber;
+    updateData.number = number;
     hasMutableField = true;
   }
 

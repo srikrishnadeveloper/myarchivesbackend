@@ -55,10 +55,10 @@ When another page exists, `has_more` is `true` and `next_offset` is included. In
 
 ## Validation contract
 
-- `number` is required on create and must be finite when supplied on update.
+- `number` is required on create and must be a finite JSON number when supplied on update. Numeric strings are rejected rather than silently coerced.
 - `timestamp` is optional on create/update, but when supplied it must be an ISO 8601 date-time string with seconds and a timezone. Valid values are normalized to UTC ISO form; impossible calendar dates are rejected rather than JavaScript-normalized.
 - `metadata` must be an object when supplied.
-- `metadata.battery_level` must be numeric and remain in the inclusive `0–100` range on both create and update. Numeric strings are normalized to numbers.
+- `metadata.battery_level` must be a JSON number and remain in the inclusive `0–100` range on both create and update.
 - `PUT` requires at least one mutable field: `number`, `timestamp` or `metadata`.
 - Production archive IDs are UUIDs. Explicit demo IDs use `demo-archive-###`.
 - JSON request bodies are limited to `100kb`; larger bodies return `413`.
