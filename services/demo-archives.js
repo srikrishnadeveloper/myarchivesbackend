@@ -1,14 +1,21 @@
+const DEMO_EPOCH = process.env.ARCHIVE_DEMO_EPOCH || '2026-01-15T12:00:00.000Z';
+const epochMs = Date.parse(DEMO_EPOCH);
+
+if (!Number.isFinite(epochMs)) {
+  throw new Error('ARCHIVE_DEMO_EPOCH must be a valid ISO timestamp');
+}
+
 let nextId = 7;
 
-function isoMinutesAgo(minutes) {
-  return new Date(Date.now() - minutes * 60 * 1000).toISOString();
+function isoMinutesBeforeEpoch(minutes) {
+  return new Date(epochMs - minutes * 60 * 1000).toISOString();
 }
 
 const archives = [
   {
     id: 'demo-archive-003',
     number: 228.4,
-    timestamp: isoMinutesAgo(9),
+    timestamp: isoMinutesBeforeEpoch(9),
     metadata: {
       source: 'voltage_sensor',
       location: 'power_panel',
@@ -18,12 +25,12 @@ const archives = [
       calibrated: true,
       updated: true
     },
-    created_at: isoMinutesAgo(9)
+    created_at: isoMinutesBeforeEpoch(9)
   },
   {
     id: 'demo-archive-002',
     number: 61.8,
-    timestamp: isoMinutesAgo(18),
+    timestamp: isoMinutesBeforeEpoch(18),
     metadata: {
       source: 'humidity_sensor',
       location: 'warehouse',
@@ -33,12 +40,12 @@ const archives = [
       calibrated: true,
       updated: false
     },
-    created_at: isoMinutesAgo(18)
+    created_at: isoMinutesBeforeEpoch(18)
   },
   {
     id: 'demo-archive-001',
     number: 22.6,
-    timestamp: isoMinutesAgo(31),
+    timestamp: isoMinutesBeforeEpoch(31),
     metadata: {
       source: 'temperature_sensor',
       location: 'server_room',
@@ -48,12 +55,12 @@ const archives = [
       calibrated: true,
       updated: true
     },
-    created_at: isoMinutesAgo(31)
+    created_at: isoMinutesBeforeEpoch(31)
   },
   {
     id: 'demo-archive-004',
     number: 1013.2,
-    timestamp: isoMinutesAgo(43),
+    timestamp: isoMinutesBeforeEpoch(43),
     metadata: {
       source: 'pressure_sensor',
       location: 'roof_mast',
@@ -63,12 +70,12 @@ const archives = [
       calibrated: true,
       updated: true
     },
-    created_at: isoMinutesAgo(43)
+    created_at: isoMinutesBeforeEpoch(43)
   },
   {
     id: 'demo-archive-005',
     number: 0.42,
-    timestamp: isoMinutesAgo(57),
+    timestamp: isoMinutesBeforeEpoch(57),
     metadata: {
       source: 'vibration_sensor',
       location: 'pump_skid',
@@ -78,12 +85,12 @@ const archives = [
       calibrated: false,
       updated: true
     },
-    created_at: isoMinutesAgo(57)
+    created_at: isoMinutesBeforeEpoch(57)
   },
   {
     id: 'demo-archive-006',
     number: 7.4,
-    timestamp: isoMinutesAgo(71),
+    timestamp: isoMinutesBeforeEpoch(71),
     metadata: {
       source: 'flow_sensor',
       location: 'filtration_loop',
@@ -93,12 +100,36 @@ const archives = [
       calibrated: true,
       updated: false
     },
-    created_at: isoMinutesAgo(71)
+    created_at: isoMinutesBeforeEpoch(71)
   }
 ];
 
-function list() {
-  return [...archives].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+function measurementTime(archive) {
+  const timestampMs = Date.parse(archive.timestamp);
+  return Number.isFinite(timestampMs) ? timestampMs : 0;
+}
+
+function byMeasurementDescending(a, b) {
+  const timestampDelta = measurementTime(b) - measurementTime(a);
+  if (timestampDelta !== 0) return timestampDelta;
+  return Date.parse(b.created_at) - Date.parse(a.created_at);
+}
+
+function matchesFilters(archive, { source, deviceId }) {
+  if (source && archive.metadata?.source !== source) return false;
+  if (deviceId && archive.metadata?.device_id !== deviceId) return false;
+  return true;
+}
+
+function query({ limit = 100, offset = 0, source, deviceId } = {}) {
+  const filtered = archives
+    .filter(archive => matchesFilters(archive, { source, deviceId }))
+    .sort(byMeasurementDescending);
+
+  return {
+    data: filtered.slice(offset, offset + limit),
+    total: filtered.length
+  };
 }
 
 function get(id) {
@@ -134,4 +165,4 @@ function remove(id) {
   return archives.splice(index, 1)[0];
 }
 
-module.exports = { list, get, create, update, remove };
+module.exports = { query, get, create, update, remove, DEMO_EPOCH };

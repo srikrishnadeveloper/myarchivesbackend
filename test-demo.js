@@ -1,7 +1,5 @@
 const { spawn } = require('child_process');
 
-const port = 5399;
-const base = `http://127.0.0.1:${port}`;
 let passed = 0;
 let failed = 0;
 
@@ -15,7 +13,7 @@ function assert(condition, label) {
   }
 }
 
-async function request(path, options = {}) {
+async function request(base, path, options = {}) {
   const response = await fetch(`${base}${path}`, {
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options
@@ -24,12 +22,12 @@ async function request(path, options = {}) {
   return { response, body };
 }
 
-async function waitForServer(child) {
+async function waitForServer(child, base) {
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`server exited early with ${child.exitCode}`);
     try {
-      const { response } = await request('/health');
+      const { response } = await request(base, '/health');
       if (response.ok) return;
     } catch (_) {}
     await new Promise(resolve => setTimeout(resolve, 150));
@@ -37,61 +35,296 @@ async function waitForServer(child) {
   throw new Error('server did not become ready');
 }
 
-async function main() {
+async function startServer(port, extraEnv = {}) {
+  const base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['server.js'], {
-    env: { ...process.env, ARCHIVE_DEMO: 'true', PORT: String(port) },
+    env: {
+      ...process.env,
+      ARCHIVE_DEMO: 'true',
+      PORT: String(port),
+      ARCHIVE_RATE_LIMIT_MAX: '1000',
+      ...extraEnv
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   child.stderr.on('data', chunk => process.stderr.write(chunk));
+  await waitForServer(child, base);
+  return { child, base };
+}
+
+async function stopServer(child) {
+  if (child.exitCode !== null) return;
+  child.kill('SIGTERM');
+  await new Promise(resolve => {
+    const timer = setTimeout(resolve, 1200);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+async function runContractTests() {
+  const { child, base } = await startServer(5399);
 
   try {
-    await waitForServer(child);
+    const health = await request(base, '/health');
+    assert(
+      health.response.ok && health.body.demo === true && health.response.headers.get('x-request-id'),
+      'health reports explicit demo mode and request id'
+    );
+    assert(health.response.headers.get('x-content-type-options') === 'nosniff', 'security headers are present');
 
-    const health = await request('/health');
-    assert(health.response.ok && health.body.demo === true, 'health reports explicit demo mode');
+    const traced = await request(base, '/health', { headers: { 'x-request-id': 'contract-trace-1' } });
+    assert(
+      traced.response.headers.get('x-request-id') === 'contract-trace-1',
+      'caller-provided request id is echoed for trace correlation'
+    );
 
-    const initial = await request('/api/archives');
-    assert(initial.response.ok && initial.body.count >= 3, 'seeded archive feed is readable');
+    const openapi = await request(base, '/api/openapi.json');
+    assert(
+      openapi.response.ok && openapi.body.paths?.['/api/archives']?.get && openapi.body.components?.schemas?.Archive,
+      'OpenAPI contract is machine-readable'
+    );
+    assert(
+      openapi.body.paths?.['/api/archives']?.post?.security?.some(requirement => Object.keys(requirement).length === 0) &&
+      openapi.body.components?.schemas?.ArchiveUpdate?.anyOf?.length === 3,
+      'OpenAPI marks mutation auth optional-by-configuration and update fields explicit'
+    );
 
-    const created = await request('/api/archives', {
+    const initial = await request(base, '/api/archives');
+    assert(initial.response.ok && initial.body.count === 6, 'seeded archive feed is readable');
+    assert(
+      initial.body.data?.[0]?.timestamp === '2026-01-15T11:51:00.000Z' &&
+      initial.body.data?.[0]?.id === 'demo-archive-003',
+      'demo seed timestamps are deterministic'
+    );
+    assert(
+      initial.body.page?.limit === 100 && initial.body.page?.offset === 0 &&
+      initial.body.page?.returned === 6 && initial.body.page?.total === 6 &&
+      initial.body.page?.has_more === false,
+      'default page metadata is explicit and bounded'
+    );
+
+    const firstPage = await request(base, '/api/archives?limit=2&offset=0');
+    assert(
+      firstPage.response.ok && firstPage.body.count === 2 &&
+      firstPage.body.page?.total === 6 && firstPage.body.page?.has_more === true &&
+      firstPage.body.page?.next_offset === 2,
+      'limit and offset paginate with next offset'
+    );
+    const secondPage = await request(base, '/api/archives?limit=2&offset=2');
+    assert(
+      secondPage.response.ok && secondPage.body.count === 2 &&
+      secondPage.body.data?.[0]?.id !== firstPage.body.data?.[0]?.id,
+      'second page continues without repeating the first record'
+    );
+
+    for (const [query, label] of [
+      ['limit=0', 'zero limit'],
+      ['limit=501', 'over-maximum limit'],
+      ['limit=abc', 'non-numeric limit'],
+      ['offset=-1', 'negative offset'],
+      ['offset=1000001', 'over-maximum offset'],
+      ['source=', 'empty source filter']
+    ]) {
+      const invalid = await request(base, `/api/archives?${query}`);
+      assert(invalid.response.status === 400 && invalid.body.success === false, `${label} is rejected with a consistent 400`);
+    }
+
+    const sourceFiltered = await request(base, '/api/archives?source=temperature_sensor');
+    assert(
+      sourceFiltered.response.ok && sourceFiltered.body.count === 1 &&
+      sourceFiltered.body.data?.[0]?.metadata?.source === 'temperature_sensor' &&
+      sourceFiltered.body.page?.total === 1,
+      'source filter matches exact telemetry metadata'
+    );
+    const deviceFiltered = await request(base, '/api/archives?device_id=ups_02');
+    assert(
+      deviceFiltered.response.ok && deviceFiltered.body.count === 1 &&
+      deviceFiltered.body.data?.[0]?.metadata?.device_id === 'ups_02',
+      'device_id filter matches exact telemetry metadata'
+    );
+
+    const created = await request(base, '/api/archives', {
       method: 'POST',
       body: JSON.stringify({
         number: 24.8,
+        timestamp: '2026-01-15T11:30:00Z',
         metadata: {
           source: 'temperature_sensor', location: 'server_room', unit: 'celsius',
-          device_id: 'temp_test', battery_level: 73, calibrated: true, updated: true
+          device_id: 'temp_test', battery_level: '73', calibrated: true, updated: true
         }
       })
     });
-    assert(created.response.status === 201 && created.body.data?.id, 'valid archive creates with 201');
+    assert(
+      created.response.status === 201 && created.body.data?.id === 'demo-archive-007' &&
+      created.body.data?.timestamp === '2026-01-15T11:30:00.000Z' &&
+      created.body.data?.metadata?.battery_level === 73,
+      'valid archive creates with normalized timestamp and battery metadata'
+    );
     const id = created.body.data?.id;
 
-    const invalidNumber = await request('/api/archives', {
+    const ordered = await request(base, '/api/archives');
+    assert(
+      ordered.body.data?.[0]?.id === 'demo-archive-003' && ordered.body.data?.[0]?.id !== id,
+      'measurement time ordering keeps a backfilled older record out of first position'
+    );
+    assert(
+      ordered.body.data?.findIndex(archive => archive.id === id) > 1,
+      'backfilled record remains present in measurement-time order'
+    );
+
+    const invalidNumber = await request(base, '/api/archives', {
       method: 'POST', body: JSON.stringify({ number: 'not-a-number' })
     });
     assert(invalidNumber.response.status === 400, 'non-finite number is rejected');
 
-    const invalidBattery = await request('/api/archives', {
+    const invalidTimestamp = await request(base, '/api/archives', {
+      method: 'POST', body: JSON.stringify({ number: 20, timestamp: 'yesterday' })
+    });
+    assert(
+      invalidTimestamp.response.status === 400 && /ISO 8601/.test(invalidTimestamp.body.error || ''),
+      'invalid measurement timestamp is rejected actionably'
+    );
+
+    const impossibleTimestamp = await request(base, '/api/archives', {
+      method: 'POST', body: JSON.stringify({ number: 20, timestamp: '2026-02-30T10:00:00Z' })
+    });
+    assert(
+      impossibleTimestamp.response.status === 400 && /calendar date-time/.test(impossibleTimestamp.body.error || ''),
+      'impossible calendar dates are rejected instead of JavaScript-normalized'
+    );
+
+    const invalidBattery = await request(base, '/api/archives', {
       method: 'POST', body: JSON.stringify({ number: 20, metadata: { battery_level: 140 } })
     });
-    assert(invalidBattery.response.status === 400, 'battery outside 0-100 is rejected');
+    assert(invalidBattery.response.status === 400, 'battery outside 0-100 is rejected on create');
 
-    const updated = await request(`/api/archives/${id}`, {
-      method: 'PUT', body: JSON.stringify({ number: 25.1 })
+    const invalidUpdateBattery = await request(base, `/api/archives/${id}`, {
+      method: 'PUT', body: JSON.stringify({ metadata: { battery_level: 101 } })
     });
-    assert(updated.response.ok && updated.body.data?.number === 25.1, 'archive update persists');
+    assert(invalidUpdateBattery.response.status === 400, 'battery outside 0-100 is rejected on update');
 
-    const fetched = await request(`/api/archives/${id}`);
+    const emptyUpdate = await request(base, `/api/archives/${id}`, {
+      method: 'PUT', body: JSON.stringify({})
+    });
+    assert(emptyUpdate.response.status === 400, 'empty update patch is rejected');
+
+    const updated = await request(base, `/api/archives/${id}`, {
+      method: 'PUT', body: JSON.stringify({ number: 25.1, timestamp: '2026-01-15T11:31:00+00:00' })
+    });
+    assert(
+      updated.response.ok && updated.body.data?.number === 25.1 &&
+      updated.body.data?.timestamp === '2026-01-15T11:31:00.000Z',
+      'archive update persists and normalizes timestamp offset'
+    );
+
+    const fetched = await request(base, `/api/archives/${id}`);
     assert(fetched.response.ok && fetched.body.data?.number === 25.1, 'updated archive is retrievable');
 
-    const deleted = await request(`/api/archives/${id}`, { method: 'DELETE' });
+    const missingBeforeDelete = await request(base, '/api/archives/demo-archive-999');
+    assert(
+      missingBeforeDelete.response.status === 404 && missingBeforeDelete.body.success === false &&
+      missingBeforeDelete.body.request_id,
+      'missing archive returns consistent 404 with request id'
+    );
+
+    const malformed = await request(base, '/api/archives', {
+      method: 'POST', body: '{"number":'
+    });
+    assert(
+      malformed.response.status === 400 && malformed.body.error === 'Malformed JSON request body',
+      'malformed JSON returns a consistent 400 JSON error'
+    );
+
+    const oversized = await request(base, '/api/archives', {
+      method: 'POST',
+      body: JSON.stringify({ number: 1, metadata: { note: 'x'.repeat(110000) } })
+    });
+    assert(
+      oversized.response.status === 413 && oversized.body.success === false,
+      'oversized JSON returns a consistent 413 error'
+    );
+
+    const deleted = await request(base, `/api/archives/${id}`, { method: 'DELETE' });
     assert(deleted.response.ok && deleted.body.data?.id === id, 'archive delete succeeds');
 
-    const missing = await request(`/api/archives/${id}`);
+    const missing = await request(base, `/api/archives/${id}`);
     assert(missing.response.status === 404, 'deleted archive returns 404');
   } finally {
-    child.kill();
+    await stopServer(child);
   }
+}
+
+async function runRateLimitTest() {
+  const { child, base } = await startServer(5400, { ARCHIVE_RATE_LIMIT_MAX: '2' });
+
+  try {
+    const first = await request(base, '/api/archives', { method: 'POST', body: JSON.stringify({ number: 'bad' }) });
+    const second = await request(base, '/api/archives', { method: 'POST', body: JSON.stringify({ number: 'bad' }) });
+    const third = await request(base, '/api/archives', { method: 'POST', body: JSON.stringify({ number: 'bad' }) });
+    const fourth = await request(base, '/api/archives', { method: 'POST', body: JSON.stringify({ number: 'bad' }) });
+
+    assert(first.response.status === 400 && second.response.status === 400, 'mutations below the limit reach validation');
+    assert(
+      third.response.status === 429 && third.body.success === false &&
+      Number(third.response.headers.get('retry-after')) >= 1,
+      'mutation rate limit returns actionable 429'
+    );
+    assert(fourth.response.status === 429, 'rate-limited client history is not reset by the 429 itself');
+  } finally {
+    await stopServer(child);
+  }
+}
+
+function runMutationAuthUnitTests() {
+  const { requireMutationAuth } = require('./utils/security');
+  const oldDemo = process.env.ARCHIVE_DEMO;
+  const oldKey = process.env.ARCHIVE_API_KEY;
+
+  function invoke(apiKey) {
+    let nextCalled = false;
+    let statusCode = null;
+    let payload = null;
+    const req = { get: name => name.toLowerCase() === 'x-api-key' ? apiKey : undefined };
+    const res = {
+      headers: {},
+      getHeader(name) { return this.headers[name]; },
+      set(name, value) { this.headers[name] = value; },
+      status(code) { statusCode = code; return this; },
+      json(body) { payload = body; return this; }
+    };
+    requireMutationAuth(req, res, () => { nextCalled = true; });
+    return { nextCalled, statusCode, payload };
+  }
+
+  try {
+    process.env.ARCHIVE_DEMO = 'false';
+    process.env.ARCHIVE_API_KEY = 'test-secret';
+
+    const missing = invoke(undefined);
+    assert(
+      !missing.nextCalled && missing.statusCode === 401 && missing.payload.success === false,
+      'configured production mutation key rejects missing credentials'
+    );
+
+    const correct = invoke('test-secret');
+    assert(correct.nextCalled && correct.statusCode === null, 'correct production mutation key allows mutation');
+
+    process.env.ARCHIVE_DEMO = 'true';
+    const demo = invoke(undefined);
+    assert(demo.nextCalled && demo.statusCode === null, 'explicit demo mode intentionally bypasses mutation key');
+  } finally {
+    if (oldDemo === undefined) delete process.env.ARCHIVE_DEMO; else process.env.ARCHIVE_DEMO = oldDemo;
+    if (oldKey === undefined) delete process.env.ARCHIVE_API_KEY; else process.env.ARCHIVE_API_KEY = oldKey;
+  }
+}
+
+async function main() {
+  await runContractTests();
+  await runRateLimitTest();
+  runMutationAuthUnitTests();
 
   console.log(`${passed}/${passed + failed} demo API assertions passed`);
   if (failed) process.exit(1);

@@ -1,7 +1,7 @@
 {
   "name": "archives-backend",
-  "version": "1.0.0",
-  "description": "Backend service for archives system with Supabase integration",
+  "version": "1.1.0",
+  "description": "Validated telemetry archive API with Supabase production storage and deterministic demo mode",
   "main": "server.js",
   "engines": {
     "node": ">=18.0.0",
