@@ -90,7 +90,7 @@ npm run test:demo
 
 `ARCHIVE_DEMO=true` uses in-memory records and intentionally skips Supabase/realtime initialization. Data resets when the process restarts and this mode must not be used for production persistence.
 
-Seed timestamps are deterministic and anchored to `ARCHIVE_DEMO_EPOCH`, defaulting to `2026-01-15T12:00:00.000Z`. Newly created records still receive real creation-time timestamps because those are runtime facts, not fixture data.
+Seed timestamps are deterministic and anchored to `ARCHIVE_DEMO_EPOCH`, defaulting to `2026-12-18T12:00:00.000Z`. Newly created records still receive real creation-time timestamps because those are runtime facts, not fixture data.
 
 The demo smoke/contract test currently exercises health, security headers, the OpenAPI contract, deterministic seeds, measurement-time ordering, pagination, invalid pagination/filter input, source/device filters, create/update/fetch/delete CRUD, timestamp normalization, battery validation, empty patches, missing records, malformed JSON, oversized bodies and mutation rate limiting.
 

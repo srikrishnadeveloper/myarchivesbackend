@@ -95,7 +95,7 @@ async function runContractTests() {
     const initial = await request(base, '/api/archives');
     assert(initial.response.ok && initial.body.count === 6, 'seeded archive feed is readable');
     assert(
-      initial.body.data?.[0]?.timestamp === '2026-01-15T11:51:00.000Z' &&
+      initial.body.data?.[0]?.timestamp === '2026-12-18T11:51:00.000Z' &&
       initial.body.data?.[0]?.id === 'demo-archive-003',
       'demo seed timestamps are deterministic'
     );
@@ -150,7 +150,7 @@ async function runContractTests() {
       method: 'POST',
       body: JSON.stringify({
         number: 24.8,
-        timestamp: '2026-01-15T11:30:00Z',
+        timestamp: '2026-12-18T11:30:00Z',
         metadata: {
           source: 'temperature_sensor', location: 'server_room', unit: 'celsius',
           device_id: 'temp_test', battery_level: 73, calibrated: true, updated: true
@@ -159,7 +159,7 @@ async function runContractTests() {
     });
     assert(
       created.response.status === 201 && created.body.data?.id === 'demo-archive-007' &&
-      created.body.data?.timestamp === '2026-01-15T11:30:00.000Z' &&
+      created.body.data?.timestamp === '2026-12-18T11:30:00.000Z' &&
       created.body.data?.metadata?.battery_level === 73,
       'valid archive creates with normalized timestamp and numeric battery metadata'
     );
@@ -217,11 +217,11 @@ async function runContractTests() {
     assert(emptyUpdate.response.status === 400, 'empty update patch is rejected');
 
     const updated = await request(base, `/api/archives/${id}`, {
-      method: 'PUT', body: JSON.stringify({ number: 25.1, timestamp: '2026-01-15T11:31:00+00:00' })
+      method: 'PUT', body: JSON.stringify({ number: 25.1, timestamp: '2026-12-18T11:31:00+00:00' })
     });
     assert(
       updated.response.ok && updated.body.data?.number === 25.1 &&
-      updated.body.data?.timestamp === '2026-01-15T11:31:00.000Z',
+      updated.body.data?.timestamp === '2026-12-18T11:31:00.000Z',
       'archive update persists and normalizes timestamp offset'
     );
 

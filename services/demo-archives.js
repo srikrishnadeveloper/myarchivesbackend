@@ -1,4 +1,4 @@
-const DEMO_EPOCH = process.env.ARCHIVE_DEMO_EPOCH || '2026-01-15T12:00:00.000Z';
+const DEMO_EPOCH = process.env.ARCHIVE_DEMO_EPOCH || '2026-12-18T12:00:00.000Z';
 const epochMs = Date.parse(DEMO_EPOCH);
 
 if (!Number.isFinite(epochMs)) {
