@@ -27,8 +27,11 @@ async function waitForServer(child, base) {
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`server exited early with ${child.exitCode}`);
     try {
-      const { response } = await request(base, '/health');
-      if (response.ok) return;
+      const { response, body } = await request(base, '/health');
+      // Must verify the marker of OUR server, not just any 200: a fixed test
+      // port can collide with an unrelated dev server that answers ok with
+      // HTML, and then every downstream assertion fails confusingly.
+      if (response.ok && body && body.service === 'archives-backend') return;
     } catch (_) {}
     await new Promise(resolve => setTimeout(resolve, 150));
   }
@@ -36,6 +39,9 @@ async function waitForServer(child, base) {
 }
 
 async function startServer(port, extraEnv = {}) {
+  // Random high port per spawn: fixed ports collide with unrelated dev servers
+  // on a shared machine, which previously produced confusing downstream failures.
+  port = 20000 + Math.floor(Math.random() * 40000);
   const base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['server.js'], {
     env: {
@@ -326,10 +332,51 @@ function runMutationAuthUnitTests() {
   }
 }
 
+async function runDegradedFallbackTests() {
+  // Pin: transport-unreachable upstream degrades reads to honestly-labeled demo
+  // data; disabling the fallback or hitting non-transport errors must not.
+  const unreachable = await startServer(0, {
+    ARCHIVE_DEMO: 'false',
+    SUPABASE_URL: 'https://localhost:1',
+    SUPABASE_SERVICE_ROLE_KEY: 'test-key'
+  });
+  try {
+    const list = await request(unreachable.base, '/api/archives');
+    assert(
+      list.response.ok && list.body.demo === true && list.body.degraded === true && Array.isArray(list.body.data),
+      'unreachable upstream degrades list reads to honestly-labeled demo data'
+    );
+    const entry = await request(unreachable.base, '/api/archives/' + (list.body.data[0] || {}).id);
+    assert(
+      !entry.body.demo,
+      'entry reads never substitute a different demo entry (anti-fabrication)'
+    );
+  } finally {
+    await stopServer(unreachable.child);
+  }
+
+  const disabled = await startServer(0, {
+    ARCHIVE_DEMO: 'false',
+    ARCHIVE_DEMO_FALLBACK: 'false',
+    SUPABASE_URL: 'https://localhost:1',
+    SUPABASE_SERVICE_ROLE_KEY: 'test-key'
+  });
+  try {
+    const list = await request(disabled.base, '/api/archives');
+    assert(
+      list.response.status === 502 && !list.body.demo,
+      'ARCHIVE_DEMO_FALLBACK=false keeps honest 502 on unreachable upstream'
+    );
+  } finally {
+    await stopServer(disabled.child);
+  }
+}
+
 async function main() {
   await runContractTests();
   await runRateLimitTest();
   runMutationAuthUnitTests();
+  await runDegradedFallbackTests();
 
   console.log(`${passed}/${passed + failed} demo API assertions passed`);
   if (failed) process.exit(1);

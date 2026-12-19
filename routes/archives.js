@@ -10,6 +10,12 @@ const {
 } = require('../utils/security');
 
 const DEMO_MODE = process.env.ARCHIVE_DEMO === 'true';
+// Honest read-path degradation: when the upstream store is unreachable at the
+// transport level (connection refused/reset/DNS/timeout — not a real PostgREST
+// error), read endpoints fall back to the demo dataset with `demo: true` and
+// `degraded: true` flags so API consumers can tell exactly what they got.
+// Writes never fall back. Disable with ARCHIVE_DEMO_FALLBACK=false.
+const DEMO_FALLBACK = process.env.ARCHIVE_DEMO_FALLBACK !== 'false';
 const DEFAULT_LIST_LIMIT = 100;
 const MAX_LIST_LIMIT = 500;
 const MAX_LIST_OFFSET = 1_000_000;
@@ -35,6 +41,26 @@ function notFound(res) {
 
 function isNoRowError(error) {
   return error?.code === 'PGRST116' || /0 rows|no rows/i.test(error?.message || '');
+}
+
+function isTransportError(error) {
+  const msg = error?.message || '';
+  const code = error?.code || '';
+  return /ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|fetch failed|socket hang up|network/i.test(msg)
+    || /ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN/.test(code);
+}
+
+function degradedDemoList(res, listQuery) {
+  const { data, total } = applyDemoFilters(listQuery);
+  return res.json({
+    success: true,
+    data,
+    count: data.length,
+    page: pagePayload({ data, total, ...listQuery }),
+    demo: true,
+    degraded: true,
+    timestamp: new Date().toISOString()
+  });
 }
 
 function validateArchiveId(id) {
@@ -255,9 +281,9 @@ async function queryProductionArchives({ limit, offset, source, deviceId }) {
 
 // GET /api/archives - Get archive entries newest measurement first
 router.get('/', async (req, res) => {
+  const listQuery = validateListQuery(req.query);
+  if (listQuery.error) return validationError(res, listQuery.error);
   try {
-    const listQuery = validateListQuery(req.query);
-    if (listQuery.error) return validationError(res, listQuery.error);
 
     if (DEMO_MODE) {
       const { data, total } = applyDemoFilters(listQuery);
@@ -272,7 +298,13 @@ router.get('/', async (req, res) => {
     }
 
     const { data, error, count } = await queryProductionArchives(listQuery);
-    if (error) return storageError(res, 'fetch archives', error);
+    if (error) {
+      if (DEMO_FALLBACK && isTransportError(error)) {
+        console.warn('Archive storage unreachable at transport level; serving degraded demo data');
+        return degradedDemoList(res, listQuery);
+      }
+      return storageError(res, 'fetch archives', error);
+    }
 
     const rows = data || [];
     return res.json({
@@ -283,16 +315,20 @@ router.get('/', async (req, res) => {
       timestamp: new Date().toISOString()
     });
   } catch (error) {
+    if (DEMO_FALLBACK && isTransportError(error)) {
+      console.warn('Archive storage unreachable at transport level; serving degraded demo data');
+      return degradedDemoList(res, listQuery);
+    }
     return serverError(res, 'fetch archives', error);
   }
 });
 
 // GET /api/archives/:id - Get specific archive entry
 router.get('/:id', async (req, res) => {
+  const idValidation = validateArchiveId(req.params.id);
+  if (idValidation.error) return validationError(res, idValidation.error);
+  const id = idValidation.id;
   try {
-    const idValidation = validateArchiveId(req.params.id);
-    if (idValidation.error) return validationError(res, idValidation.error);
-    const id = idValidation.id;
 
     if (DEMO_MODE) {
       const data = demoArchives.get(id);
@@ -308,6 +344,8 @@ router.get('/:id', async (req, res) => {
 
     if (error) {
       if (isNoRowError(error)) return notFound(res);
+      // No demo fallback here: substituting a different entry for a requested
+      // id would be fabrication — the honest answer is the storage error.
       return storageError(res, 'fetch archive', error);
     }
     if (!data) return notFound(res);
