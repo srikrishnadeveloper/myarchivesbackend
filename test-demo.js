@@ -387,10 +387,16 @@ async function runDegradedFallbackTests() {
     SUPABASE_SERVICE_ROLE_KEY: 'test-key'
   });
   try {
+    const listStarted = Date.now();
     const list = await request(unreachable.base, '/api/archives');
+    const listElapsedMs = Date.now() - listStarted;
     assert(
       list.response.ok && list.body.demo === true && list.body.degraded === true && Array.isArray(list.body.data),
       'unreachable upstream degrades list reads to honestly-labeled demo data'
+    );
+    assert(
+      listElapsedMs < 4000,
+      `fallback list degradation stays interaction-bounded (${listElapsedMs}ms)`
     );
     const fallbackId = (list.body.data[0] || {}).id;
     const entryStarted = Date.now();

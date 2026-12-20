@@ -289,7 +289,9 @@ async function queryProductionArchives({ limit, offset, source, deviceId }) {
   if (source) query = query.eq('metadata->>source', source);
   if (deviceId) query = query.eq('metadata->>device_id', deviceId);
 
-  return query;
+  return query
+    .retry(false)
+    .abortSignal(AbortSignal.timeout(2500));
 }
 
 async function probeProductionStorage() {
