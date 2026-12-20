@@ -49,7 +49,7 @@ function isNoRowError(error) {
 function isTransportError(error) {
   const msg = error?.message || '';
   const code = error?.code || '';
-  return /ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|fetch failed|socket hang up|network/i.test(msg)
+  return /ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|fetch failed|socket hang up|network|timed out|timeout|aborterror|aborted/i.test(msg)
     || /ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN/.test(code);
 }
 
@@ -297,7 +297,9 @@ async function probeProductionStorage() {
     const { error } = await supabase
       .from('archives')
       .select('id')
-      .limit(1);
+      .limit(1)
+      .retry(false)
+      .abortSignal(AbortSignal.timeout(2000));
 
     if (!error) return { state: 'healthy' };
     return { state: isTransportError(error) ? 'transport-unreachable' : 'storage-error', error };

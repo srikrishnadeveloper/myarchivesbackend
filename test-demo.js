@@ -393,10 +393,16 @@ async function runDegradedFallbackTests() {
       'unreachable upstream degrades list reads to honestly-labeled demo data'
     );
     const fallbackId = (list.body.data[0] || {}).id;
+    const entryStarted = Date.now();
     const entry = await request(unreachable.base, '/api/archives/' + fallbackId);
+    const entryElapsedMs = Date.now() - entryStarted;
     assert(
       entry.response.ok && entry.body.demo === true && entry.body.degraded === true && entry.body.data?.id === fallbackId,
       'exact fallback entry reads stay inspectable with honest degraded labels'
+    );
+    assert(
+      entryElapsedMs < 4000,
+      `fallback detail degradation probe stays interaction-bounded (${entryElapsedMs}ms)`
     );
     const unknownDemoEntry = await request(unreachable.base, '/api/archives/demo-archive-999');
     assert(
