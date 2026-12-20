@@ -255,7 +255,7 @@
           },
           "degraded": {
             "type": "boolean",
-            "description": "Present when an exact deterministic fallback record is returned because production storage is not authoritative for it.",
+            "description": "Present when an exact deterministic fallback record is returned because a fresh production-storage probe is transport-unreachable. Writes never use this fallback.",
             "example": true
           },
           "timestamp": {
@@ -493,7 +493,7 @@
           "schema": {
             "type": "string"
           },
-          "description": "Archive identifier. Production IDs are UUIDs; explicit deterministic fallback/demo IDs use demo-archive-### and remain inspectable only when they exactly match the fallback ledger."
+          "description": "Archive identifier. Production IDs are UUIDs; explicit deterministic fallback/demo IDs use demo-archive-### and remain inspectable only when they exactly match the fallback ledger while production storage is transport-unreachable."
         }
       ],
       "get": {

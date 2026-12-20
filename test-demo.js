@@ -1,4 +1,5 @@
 const { spawn } = require('child_process');
+const http = require('http');
 
 let passed = 0;
 let failed = 0;
@@ -62,7 +63,9 @@ async function stopServer(child) {
   if (child.exitCode !== null) return;
   child.kill('SIGTERM');
   await new Promise(resolve => {
-    const timer = setTimeout(resolve, 1200);
+    const timer = setTimeout(() => {
+      if (child.exitCode === null) child.kill('SIGKILL');
+    }, 1200);
     child.once('exit', () => {
       clearTimeout(timer);
       resolve();
@@ -332,6 +335,49 @@ function runMutationAuthUnitTests() {
   }
 }
 
+async function runHealthyStorageFallbackBoundaryTest() {
+  const requests = [];
+  const mock = http.createServer((req, res) => {
+    requests.push(`${req.method} ${req.url}`);
+    res.setHeader('content-type', 'application/json');
+    if (req.url.startsWith('/rest/v1/archives')) {
+      res.setHeader('content-range', '0-0/0');
+      res.end('[]');
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{"message":"mock not found"}');
+  });
+  await new Promise(resolve => mock.listen(0, '127.0.0.1', resolve));
+  const mockPort = mock.address().port;
+
+  const healthy = await startServer(0, {
+    ARCHIVE_DEMO: 'false',
+    SUPABASE_URL: `http://127.0.0.1:${mockPort}`,
+    SUPABASE_SERVICE_ROLE_KEY: 'test-key'
+  });
+  try {
+    const startupProbeDeadline = Date.now() + 2000;
+    while (!requests.some(line => line.startsWith('GET /rest/v1/archives?select=id&limit=1')) && Date.now() < startupProbeDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const probeCountBefore = requests.filter(line => line.startsWith('GET /rest/v1/archives?select=id&limit=1')).length;
+    const entry = await request(healthy.base, '/api/archives/demo-archive-001');
+    const probeCountAfter = requests.filter(line => line.startsWith('GET /rest/v1/archives?select=id&limit=1')).length;
+    assert(
+      entry.response.status === 400 && entry.body.success === false && !entry.body.demo && !entry.body.degraded,
+      'healthy production storage never serves synthetic fallback entries as degraded truth'
+    );
+    assert(
+      probeCountAfter === probeCountBefore + 1,
+      'fallback detail checks current production storage health before applying degraded labels'
+    );
+  } finally {
+    await stopServer(healthy.child);
+    mock.close();
+  }
+}
+
 async function runDegradedFallbackTests() {
   // Pin: transport-unreachable upstream degrades reads to honestly-labeled demo
   // data; disabling the fallback or hitting non-transport errors must not.
@@ -390,6 +436,7 @@ async function main() {
   await runContractTests();
   await runRateLimitTest();
   runMutationAuthUnitTests();
+  await runHealthyStorageFallbackBoundaryTest();
   await runDegradedFallbackTests();
 
   console.log(`${passed}/${passed + failed} demo API assertions passed`);

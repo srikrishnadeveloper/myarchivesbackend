@@ -15,7 +15,8 @@ const DEMO_MODE = process.env.ARCHIVE_DEMO === 'true';
 // error), list reads fall back to the demo dataset with `demo: true` and
 // `degraded: true` flags so API consumers can tell exactly what they got.
 // Exact demo IDs exposed by that ledger remain inspectable as labeled fallback
-// evidence; no other ID is substituted. Writes never fall back. Disable with
+// evidence only while a fresh storage probe still shows transport degradation;
+// no other ID is substituted. Writes never fall back. Disable with
 // ARCHIVE_DEMO_FALLBACK=false.
 const DEMO_FALLBACK = process.env.ARCHIVE_DEMO_FALLBACK !== 'false';
 const DEFAULT_LIST_LIMIT = 100;
@@ -291,6 +292,20 @@ async function queryProductionArchives({ limit, offset, source, deviceId }) {
   return query;
 }
 
+async function probeProductionStorage() {
+  try {
+    const { error } = await supabase
+      .from('archives')
+      .select('id')
+      .limit(1);
+
+    if (!error) return { state: 'healthy' };
+    return { state: isTransportError(error) ? 'transport-unreachable' : 'storage-error', error };
+  } catch (error) {
+    return { state: isTransportError(error) ? 'transport-unreachable' : 'storage-error', error };
+  }
+}
+
 // GET /api/archives - Get archive entries newest measurement first
 router.get('/', async (req, res) => {
   const listQuery = validateListQuery(req.query);
@@ -339,7 +354,11 @@ router.get('/', async (req, res) => {
 router.get('/:id', async (req, res) => {
   if (!DEMO_MODE && DEMO_FALLBACK && !isUuid(req.params.id)) {
     const fallbackArchive = demoArchives.get(req.params.id);
-    if (fallbackArchive) return degradedDemoEntry(res, fallbackArchive);
+    if (fallbackArchive) {
+      const storageState = await probeProductionStorage();
+      if (storageState.state === 'transport-unreachable') return degradedDemoEntry(res, fallbackArchive);
+      if (storageState.state === 'storage-error') return storageError(res, 'verify archive storage degradation', storageState.error);
+    }
   }
 
   const idValidation = validateArchiveId(req.params.id);
