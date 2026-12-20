@@ -79,6 +79,12 @@ Errors use one shape:
 
 Every response carries `x-request-id`. The server accepts a caller-provided opaque `x-request-id` up to 120 characters or generates a UUID. Internal storage details are logged server-side but not exposed to clients; unavailable archive storage returns `502` with an actionable generic message.
 
+## Transport-degraded read fallback
+
+When production storage is unreachable at the transport layer (DNS, refused/reset connection, timeout or network failure), list reads may serve the deterministic demo ledger with both `demo:true` and `degraded:true`. This keeps a reviewer-facing archive inspectable without hiding the degradation. `ARCHIVE_DEMO_FALLBACK=false` disables that behavior and returns the honest `502` instead.
+
+The exact `demo-archive-###` records exposed by that fallback remain inspectable by ID with the same `demo`/`degraded` labels. The API never substitutes a fallback record for any other requested ID. Writes never fall back: `POST`, `PUT` and `DELETE` continue to fail closed rather than accepting telemetry into non-persistent memory and pretending it reached production storage.
+
 ## Explicit demo mode
 
 For local review, screen recordings and credential-free deployments:

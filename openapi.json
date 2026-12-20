@@ -224,6 +224,11 @@
             "type": "boolean",
             "example": true
           },
+          "degraded": {
+            "type": "boolean",
+            "description": "Present when production storage is transport-unreachable and the response is deterministic fallback demo data. Writes never use this fallback.",
+            "example": true
+          },
           "timestamp": {
             "type": "string",
             "format": "date-time"
@@ -246,6 +251,11 @@
           },
           "demo": {
             "type": "boolean",
+            "example": true
+          },
+          "degraded": {
+            "type": "boolean",
+            "description": "Present when an exact deterministic fallback record is returned because production storage is not authoritative for it.",
             "example": true
           },
           "timestamp": {
@@ -483,7 +493,7 @@
           "schema": {
             "type": "string"
           },
-          "description": "Archive identifier. Production IDs are UUIDs; explicit demo IDs use demo-archive-###."
+          "description": "Archive identifier. Production IDs are UUIDs; explicit deterministic fallback/demo IDs use demo-archive-### and remain inspectable only when they exactly match the fallback ledger."
         }
       ],
       "get": {

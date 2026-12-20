@@ -346,10 +346,24 @@ async function runDegradedFallbackTests() {
       list.response.ok && list.body.demo === true && list.body.degraded === true && Array.isArray(list.body.data),
       'unreachable upstream degrades list reads to honestly-labeled demo data'
     );
-    const entry = await request(unreachable.base, '/api/archives/' + (list.body.data[0] || {}).id);
+    const fallbackId = (list.body.data[0] || {}).id;
+    const entry = await request(unreachable.base, '/api/archives/' + fallbackId);
     assert(
-      !entry.body.demo,
+      entry.response.ok && entry.body.demo === true && entry.body.degraded === true && entry.body.data?.id === fallbackId,
+      'exact fallback entry reads stay inspectable with honest degraded labels'
+    );
+    const unknownDemoEntry = await request(unreachable.base, '/api/archives/demo-archive-999');
+    assert(
+      !unknownDemoEntry.response.ok && !unknownDemoEntry.body.demo,
       'entry reads never substitute a different demo entry (anti-fabrication)'
+    );
+    const write = await request(unreachable.base, '/api/archives', {
+      method: 'POST',
+      body: JSON.stringify({ number: 1, metadata: { source: 'degraded_write_probe' } })
+    });
+    assert(
+      write.response.status === 502 && !write.body.demo,
+      'writes fail closed instead of accepting non-persistent degraded demo data'
     );
   } finally {
     await stopServer(unreachable.child);

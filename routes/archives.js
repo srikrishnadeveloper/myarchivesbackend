@@ -12,9 +12,11 @@ const {
 const DEMO_MODE = process.env.ARCHIVE_DEMO === 'true';
 // Honest read-path degradation: when the upstream store is unreachable at the
 // transport level (connection refused/reset/DNS/timeout — not a real PostgREST
-// error), read endpoints fall back to the demo dataset with `demo: true` and
+// error), list reads fall back to the demo dataset with `demo: true` and
 // `degraded: true` flags so API consumers can tell exactly what they got.
-// Writes never fall back. Disable with ARCHIVE_DEMO_FALLBACK=false.
+// Exact demo IDs exposed by that ledger remain inspectable as labeled fallback
+// evidence; no other ID is substituted. Writes never fall back. Disable with
+// ARCHIVE_DEMO_FALLBACK=false.
 const DEMO_FALLBACK = process.env.ARCHIVE_DEMO_FALLBACK !== 'false';
 const DEFAULT_LIST_LIMIT = 100;
 const MAX_LIST_LIMIT = 500;
@@ -57,6 +59,16 @@ function degradedDemoList(res, listQuery) {
     data,
     count: data.length,
     page: pagePayload({ data, total, ...listQuery }),
+    demo: true,
+    degraded: true,
+    timestamp: new Date().toISOString()
+  });
+}
+
+function degradedDemoEntry(res, archive) {
+  return res.json({
+    success: true,
+    data: archive,
     demo: true,
     degraded: true,
     timestamp: new Date().toISOString()
@@ -325,6 +337,11 @@ router.get('/', async (req, res) => {
 
 // GET /api/archives/:id - Get specific archive entry
 router.get('/:id', async (req, res) => {
+  if (!DEMO_MODE && DEMO_FALLBACK && !isUuid(req.params.id)) {
+    const fallbackArchive = demoArchives.get(req.params.id);
+    if (fallbackArchive) return degradedDemoEntry(res, fallbackArchive);
+  }
+
   const idValidation = validateArchiveId(req.params.id);
   if (idValidation.error) return validationError(res, idValidation.error);
   const id = idValidation.id;
