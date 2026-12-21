@@ -17,7 +17,7 @@
         "type": "apiKey",
         "in": "header",
         "name": "x-api-key",
-        "description": "Required for production mutations only when ARCHIVE_API_KEY is configured. Demo mode intentionally remains open."
+        "description": "Required for production mutations when ARCHIVE_API_KEY is configured. If it is unconfigured outside demo mode, mutations fail closed with 503. Demo mode intentionally remains open."
       }
     },
     "schemas": {

@@ -102,7 +102,7 @@ async function runContractTests() {
     assert(
       openapi.body.paths?.['/api/archives']?.post?.security?.some(requirement => Object.keys(requirement).length === 0) &&
       openapi.body.components?.schemas?.ArchiveUpdate?.anyOf?.length === 3,
-      'OpenAPI marks mutation auth optional-by-configuration and update fields explicit'
+      'OpenAPI marks mutation auth deployment-dependent and update fields explicit'
     );
 
     const initial = await request(base, '/api/archives');
@@ -348,6 +348,56 @@ function runMutationAuthUnitTests() {
   }
 }
 
+async function runMutationAuthHttpMatrix() {
+  const unconfigured = await startServer(0, {
+    ARCHIVE_DEMO: 'false',
+    ARCHIVE_API_KEY: '',
+    SUPABASE_URL: 'https://localhost:1',
+    SUPABASE_SERVICE_ROLE_KEY: 'test-key'
+  });
+  try {
+    const write = await request(unconfigured.base, '/api/archives', {
+      method: 'POST',
+      body: JSON.stringify({ number: 1 })
+    });
+    assert(
+      write.response.status === 503 && write.body.success === false,
+      'HTTP production mutation without configured key fails closed with 503'
+    );
+  } finally {
+    await stopServer(unconfigured.child);
+  }
+
+  const configured = await startServer(0, {
+    ARCHIVE_DEMO: 'false',
+    ARCHIVE_API_KEY: 'test-key',
+    SUPABASE_URL: 'https://localhost:1',
+    SUPABASE_SERVICE_ROLE_KEY: 'test-key'
+  });
+  try {
+    const payload = JSON.stringify({ number: 'bad' });
+    const missing = await request(configured.base, '/api/archives', { method: 'POST', body: payload });
+    const wrong = await request(configured.base, '/api/archives', {
+      method: 'POST',
+      headers: { 'x-api-key': 'wrong-key' },
+      body: payload
+    });
+    const correct = await request(configured.base, '/api/archives', {
+      method: 'POST',
+      headers: { 'x-api-key': 'test-key' },
+      body: payload
+    });
+    assert(missing.response.status === 401, 'HTTP configured production mutation rejects missing key');
+    assert(wrong.response.status === 401, 'HTTP configured production mutation rejects wrong key');
+    assert(
+      correct.response.status === 400,
+      'HTTP correct production mutation key passes auth into normal validation'
+    );
+  } finally {
+    await stopServer(configured.child);
+  }
+}
+
 async function runHealthyStorageFallbackBoundaryTest() {
   const requests = [];
   const mock = http.createServer((req, res) => {
@@ -505,6 +555,7 @@ async function main() {
   await runContractTests();
   await runRateLimitTest();
   runMutationAuthUnitTests();
+  await runMutationAuthHttpMatrix();
   await runHealthyStorageFallbackBoundaryTest();
   await runBoundedProductionDetailReadTest();
   await runDegradedFallbackTests();

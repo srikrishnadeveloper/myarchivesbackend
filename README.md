@@ -130,7 +130,7 @@ npm start
 
 `POST`, `PUT` and `DELETE` have a lightweight per-process rate limiter, defaulting to 30 mutations per client IP per minute. `429` responses include `Retry-After`. This is baseline abuse resistance only; it is not distributed rate limiting.
 
-If `ARCHIVE_API_KEY` is configured outside demo mode, mutation routes require the same value in `x-api-key`. If it is not configured, mutations remain publicly callable when the service itself is public. That is an explicit deployment risk, not a hidden implementation detail. A public browser frontend cannot safely hold this secret, so real production isolation requires a proper user/auth architecture or server-side integration rather than pretending the problem is solved.
+If `ARCHIVE_API_KEY` is configured outside demo mode, mutation routes require the same value in `x-api-key`. If it is not configured outside demo mode, mutation routes fail closed with `503` rather than becoming publicly callable. A public browser frontend cannot safely hold this secret, so real production isolation still requires a proper user/auth architecture or server-side integration rather than pretending the problem is solved.
 
 Demo mode intentionally remains open so reviewers can exercise CRUD without credentials.
 

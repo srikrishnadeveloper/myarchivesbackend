@@ -116,7 +116,7 @@ const server = app.listen(PORT, async () => {
   if (process.env.ARCHIVE_DEMO === 'true') {
     console.log('🧪 ARCHIVE_DEMO enabled: using explicit deterministic in-memory demo records');
   } else if (process.env.NODE_ENV === 'production' && !process.env.ARCHIVE_API_KEY) {
-    console.log('⚠️ ARCHIVE_API_KEY is not configured; production mutations are publicly callable if the service is public; set ARCHIVE_API_KEY or protect the service at the edge');
+    console.log('⚠️ ARCHIVE_API_KEY is not configured; production mutations return 503 until a mutation key is configured');
   }
 
   if (process.env.ARCHIVE_DEMO !== 'true') {
