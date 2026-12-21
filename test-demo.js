@@ -16,8 +16,8 @@ function assert(condition, label) {
 
 async function request(base, path, options = {}) {
   const response = await fetch(`${base}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
   });
   const body = await response.json().catch(() => null);
   return { response, body };
@@ -330,6 +330,15 @@ function runMutationAuthUnitTests() {
     const correct = invoke('test-secret');
     assert(correct.nextCalled && correct.statusCode === null, 'correct production mutation key allows mutation');
 
+    delete process.env.ARCHIVE_API_KEY;
+    process.env.ARCHIVE_DEMO = 'false';
+    const unconfigured = invoke(undefined);
+    assert(
+      !unconfigured.nextCalled && unconfigured.statusCode === 503 && unconfigured.payload.success === false,
+      'missing production key fails mutations closed instead of exposing them publicly'
+    );
+    process.env.ARCHIVE_API_KEY = 'test-secret';
+
     process.env.ARCHIVE_DEMO = 'true';
     const demo = invoke(undefined);
     assert(demo.nextCalled && demo.statusCode === null, 'explicit demo mode intentionally bypasses mutation key');
@@ -429,6 +438,7 @@ async function runDegradedFallbackTests() {
   // data; disabling the fallback or hitting non-transport errors must not.
   const unreachable = await startServer(0, {
     ARCHIVE_DEMO: 'false',
+    ARCHIVE_API_KEY: 'test-key',
     SUPABASE_URL: 'https://localhost:1',
     SUPABASE_SERVICE_ROLE_KEY: 'test-key'
   });
@@ -463,6 +473,7 @@ async function runDegradedFallbackTests() {
     );
     const write = await request(unreachable.base, '/api/archives', {
       method: 'POST',
+      headers: { 'x-api-key': 'test-key' },
       body: JSON.stringify({ number: 1, metadata: { source: 'degraded_write_probe' } })
     });
     assert(

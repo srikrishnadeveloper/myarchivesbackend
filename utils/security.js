@@ -27,7 +27,12 @@ function requireMutationAuth(req, res, next) {
   if (process.env.ARCHIVE_DEMO === 'true') return next();
 
   const configuredKey = process.env.ARCHIVE_API_KEY;
-  if (!configuredKey) return next();
+  if (!configuredKey) {
+    // Fail closed: an unconfigured production deployment must never silently
+    // expose mutations. The previous fail-open behaviour meant a missing env
+    // var turned every write endpoint public.
+    return errorResponse(res, 503, 'Archive mutations are disabled: ARCHIVE_API_KEY is not configured');
+  }
 
   if (safeSecretEqual(req.get('x-api-key'), configuredKey)) return next();
 
