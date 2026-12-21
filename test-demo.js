@@ -378,6 +378,48 @@ async function runHealthyStorageFallbackBoundaryTest() {
   }
 }
 
+async function runBoundedProductionDetailReadTest() {
+  // A hung upstream must not make a simple archive-detail read depend on the
+  // client library or platform TCP timeout. Reads are safe to abort; writes are
+  // deliberately not forced through the same timeout because an aborted write
+  // may still have reached storage.
+  const sockets = new Set();
+  const hangingMock = http.createServer((req, res) => {
+    // Intentionally never respond.
+  });
+  hangingMock.on('connection', socket => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  await new Promise(resolve => hangingMock.listen(0, '127.0.0.1', resolve));
+  const mockPort = hangingMock.address().port;
+
+  const server = await startServer(0, {
+    ARCHIVE_DEMO: 'false',
+    SUPABASE_URL: `http://127.0.0.1:${mockPort}`,
+    SUPABASE_SERVICE_ROLE_KEY: 'test-key'
+  });
+  try {
+    const started = Date.now();
+    const detail = await request(server.base, '/api/archives/00000000-0000-0000-0000-000000000000');
+    const elapsedMs = Date.now() - started;
+    assert(
+      detail.response.status === 502 &&
+      detail.body.error === 'Archive storage is unavailable; retry the request later' &&
+      !detail.body.demo && !detail.body.degraded,
+      'hung production detail read fails as bounded generic storage unavailability'
+    );
+    assert(
+      elapsedMs < 4000,
+      `production detail read does not depend on unbounded upstream/TCP timeouts (${elapsedMs}ms)`
+    );
+  } finally {
+    await stopServer(server.child);
+    hangingMock.close();
+    for (const socket of sockets) socket.destroy();
+  }
+}
+
 async function runDegradedFallbackTests() {
   // Pin: transport-unreachable upstream degrades reads to honestly-labeled demo
   // data; disabling the fallback or hitting non-transport errors must not.
@@ -449,6 +491,7 @@ async function main() {
   await runRateLimitTest();
   runMutationAuthUnitTests();
   await runHealthyStorageFallbackBoundaryTest();
+  await runBoundedProductionDetailReadTest();
   await runDegradedFallbackTests();
 
   console.log(`${passed}/${passed + failed} demo API assertions passed`);

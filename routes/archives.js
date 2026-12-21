@@ -23,6 +23,7 @@ const DEFAULT_LIST_LIMIT = 100;
 const MAX_LIST_LIMIT = 500;
 const MAX_LIST_OFFSET = 1_000_000;
 const MAX_FILTER_LENGTH = 120;
+const PRODUCTION_READ_TIMEOUT_MS = 2500;
 
 function validationError(res, message) {
   return errorResponse(res, 400, message);
@@ -291,7 +292,7 @@ async function queryProductionArchives({ limit, offset, source, deviceId }) {
 
   return query
     .retry(false)
-    .abortSignal(AbortSignal.timeout(2500));
+    .abortSignal(AbortSignal.timeout(PRODUCTION_READ_TIMEOUT_MS));
 }
 
 async function probeProductionStorage() {
@@ -380,6 +381,8 @@ router.get('/:id', async (req, res) => {
       .from('archives')
       .select('*')
       .eq('id', id)
+      .retry(false)
+      .abortSignal(AbortSignal.timeout(PRODUCTION_READ_TIMEOUT_MS))
       .single();
 
     if (error) {
@@ -392,6 +395,7 @@ router.get('/:id', async (req, res) => {
 
     return res.json({ success: true, data, timestamp: new Date().toISOString() });
   } catch (error) {
+    if (isTransportError(error)) return storageError(res, 'fetch archive', error);
     return serverError(res, 'fetch archive', error);
   }
 });
