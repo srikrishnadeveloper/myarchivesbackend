@@ -16,7 +16,7 @@ The backend is the trust boundary for the MyArchives frontend: measurements are 
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/health` | service health and demo-mode status |
+| `GET` | `/health` | service health, demo-mode status, and non-secret deployed build commit when available |
 | `GET` | `/api/openapi.json` | machine-readable API contract |
 | `GET` | `/api/archives` | newest archive measurements first |
 | `GET` | `/api/archives/:id` | fetch one record |

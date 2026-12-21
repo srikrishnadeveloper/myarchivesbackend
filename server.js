@@ -69,11 +69,13 @@ app.use('/api/archives', archiveRoutes);
 
 // Health check endpoint
 app.get('/health', (req, res) => {
+  const buildCommit = process.env.BUILD_COMMIT || process.env.RENDER_GIT_COMMIT || undefined;
   res.status(200).json({
     status: 'OK',
     timestamp: new Date().toISOString(),
     service: 'archives-backend',
-    demo: process.env.ARCHIVE_DEMO === 'true'
+    demo: process.env.ARCHIVE_DEMO === 'true',
+    ...(buildCommit ? { build_commit: buildCommit } : {})
   });
 });
 

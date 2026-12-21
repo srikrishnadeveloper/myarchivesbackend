@@ -74,13 +74,17 @@ async function stopServer(child) {
 }
 
 async function runContractTests() {
-  const { child, base } = await startServer(5399);
+  const { child, base } = await startServer(5399, { BUILD_COMMIT: 'test-build-sha' });
 
   try {
     const health = await request(base, '/health');
     assert(
       health.response.ok && health.body.demo === true && health.response.headers.get('x-request-id'),
       'health reports explicit demo mode and request id'
+    );
+    assert(
+      health.body.build_commit === 'test-build-sha',
+      'health exposes configured non-secret build identity for deployment verification'
     );
     assert(health.response.headers.get('x-content-type-options') === 'nosniff', 'security headers are present');
 

@@ -282,6 +282,11 @@
           "demo": {
             "type": "boolean",
             "example": true
+          },
+          "build_commit": {
+            "type": "string",
+            "example": "60f3dbd629a204395532b9f5a8a94753f4708168",
+            "description": "Non-secret deployed source commit when BUILD_COMMIT or RENDER_GIT_COMMIT is configured; omitted otherwise."
           }
         }
       }
